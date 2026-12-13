@@ -58,8 +58,9 @@ dotnet run --project src/AxEdgeEditor.App -- --offline   # virtual unit only, ne
   reading the library and live edit work over Bluetooth.
 - **MIDI (Linux)** – USB through the ALSA sequencer, so it shares the port with PipeWire and other MIDI programs. The
   menu lists every ALSA port that can both send and receive (e.g. *AX-Edge MIDI IN1*); no ports at all usually means no access
-  to `/dev/snd/seq` (the `audio` group). Bluetooth isn't supported on Linux yet. Tested with firmware 1.01: connecting and
-  reading the library.
+  to `/dev/snd/seq` (the `audio` group). Unplugging is noticed (sending fails at once with a clear message) and plugging the
+  unit back in reconnects by itself, following ALSA's port announcements. Bluetooth isn't supported on Linux yet. Tested
+  with firmware 1.01: connecting, reading the library, live edit, unplugging and plugging back in.
 - **Virtual AX-Edge** – offline, on top of the newest backup in `backups/` (or `AXEDGE_BACKUP`, or the first argument). Writes go to memory only; backup files are never changed.
 
 **Starting fast:** the library of the real unit is kept in `%LOCALAPPDATA%\AxEdgeEditor\library-cache.json` (macOS: `~/Library/Application Support/AxEdgeEditor/`), so the editor starts at once and then refreshes it from the unit in the background (status bar): first every program's name (~12 s over Bluetooth), then the user tones' names (~6 s), then which tones the parts and the vocoder carrier play and which parts are on (only those bytes, ~45 s) – about a minute for the whole unit. The requests are pipelined: up to 32 are sent without waiting for each reply, which the AX-Edge handles without losing any (anything missing is read again). A program you open is always read whole and fresh (~1 s); one that was read whole before is shown at once from the cache and becomes editable as soon as the unit confirms it is unchanged (if it changed there, the current version replaces it). With no cache yet, the newest backup (next to the app, in the repository's `backups/` or in `Documents\AX Edge Editor\Backups`) is used; with none, the list fills in as the refresh goes.

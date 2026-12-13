@@ -10,6 +10,8 @@ namespace AxEdgeEditor.Midi;
 /// USB (and any other) MIDI port on Linux through the ALSA sequencer (libasound). Every Linux MIDI program shares this
 /// layer, PipeWire included, so the editor and e.g. a DAW can use the AX-Edge at the same time.
 /// A port is addressed as "client:port" (e.g. "36:0", as <c>aconnect -l</c> shows it).
+/// Unplugging the unit removes its port and with it our subscriptions; the transport follows ALSA's announcements, so
+/// sending fails at once while it's gone and it subscribes again by itself when a port of the same name comes back.
 /// </summary>
 [SupportedOSPlatform("linux")]
 public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
@@ -19,8 +21,14 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
     // Separate handles for input and output: an alsa-lib handle is not thread safe and input is read on its own thread.
     private readonly IntPtr _in;
     private readonly IntPtr _out;
+    private readonly int _inPort;
     private readonly int _outPort;
-    private readonly (byte Client, byte Port) _source;
+    private readonly string _sourceName;
+    private readonly string _destName;
+    private (byte Client, byte Port) _source; // read thread only
+    private (byte Client, byte Port) _dest; // under _sendLock
+    private volatile bool _sourceGone;
+    private volatile bool _destGone;
     private readonly SysExAssembler _assembler = new();
     private readonly Thread _reader;
     private readonly object _sendLock = new();
@@ -36,20 +44,25 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         Name = $"in={inputId} out={outputId}";
         Log.Info("Midi", $"opening ALSA {Name}");
         _source = ParseAddress(inputId);
-        var dest = ParseAddress(outputId);
+        _dest = ParseAddress(outputId);
         _assembler.Message += m => SysExReceived?.Invoke(m);
 
         try
         {
             _in = Open(Native.OpenInput, nonBlocking: true);
-            var inPort = Check(Native.snd_seq_create_simple_port(_in, "from AX-Edge",
+            _sourceName = PortName(_in, _source) ?? throw new IOException($"ALSA: there is no MIDI port {inputId}.");
+            _destName = PortName(_in, _dest) ?? throw new IOException($"ALSA: there is no MIDI port {outputId}.");
+            _inPort = Check(Native.snd_seq_create_simple_port(_in, "from AX-Edge",
                 Native.CapWrite | Native.CapSubsWrite, Native.TypeMidiGeneric | Native.TypeApplication), "create input port");
-            Check(Native.snd_seq_connect_from(_in, inPort, _source.Client, _source.Port), $"subscribe to {inputId}");
+            Check(Native.snd_seq_connect_from(_in, _inPort, _source.Client, _source.Port), $"subscribe to {inputId}");
+            // ports coming and going (unplugging, plugging back in)
+            if (Native.snd_seq_connect_from(_in, _inPort, Native.ClientSystem, Native.PortAnnounce) < 0)
+                Log.Warn("Midi", "ALSA: can't follow port announcements; after unplugging, connect again by hand");
 
             _out = Open(Native.OpenOutput, nonBlocking: false);
             _outPort = Check(Native.snd_seq_create_simple_port(_out, "to AX-Edge",
                 Native.CapRead | Native.CapSubsRead, Native.TypeMidiGeneric | Native.TypeApplication), "create output port");
-            Check(Native.snd_seq_connect_to(_out, _outPort, dest.Client, dest.Port), $"connect to {outputId}");
+            Check(Native.snd_seq_connect_to(_out, _outPort, _dest.Client, _dest.Port), $"connect to {outputId}");
         }
         catch
         {
@@ -69,6 +82,8 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         lock (_sendLock)
         {
             ObjectDisposedException.ThrowIf(_stop, this);
+            if (_destGone)
+                throw new IOException($"The MIDI port '{_destName}' is gone (unplugged?). Plug the unit back in.");
             var pin = GCHandle.Alloc(message, GCHandleType.Pinned);
             try
             {
@@ -129,10 +144,15 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
 
     private void Handle(IntPtr ev)
     {
-        // only what the unit sends (another program could connect to our port too)
-        if (Marshal.ReadByte(ev, Native.OffSourceClient) != _source.Client
-            || Marshal.ReadByte(ev, Native.OffSourcePort) != _source.Port)
+        var from = (Marshal.ReadByte(ev, Native.OffSourceClient), Marshal.ReadByte(ev, Native.OffSourcePort));
+        if (from == (Native.ClientSystem, Native.PortAnnounce))
+        {
+            HandleAnnouncement(Marshal.ReadByte(ev, Native.OffType),
+                (Marshal.ReadByte(ev, Native.OffAddrClient), Marshal.ReadByte(ev, Native.OffAddrPort)));
             return;
+        }
+        // only what the unit sends (another program could connect to our port too)
+        if (from != _source) return;
 
         switch (Marshal.ReadByte(ev, Native.OffType))
         {
@@ -159,6 +179,69 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         }
 
         static int Channel(IntPtr ev) => Marshal.ReadByte(ev, Native.OffChannel) & 0x0F;
+    }
+
+    /// <summary>A port went away or appeared: notice the unit being unplugged, and subscribe again when it's back.</summary>
+    private void HandleAnnouncement(byte type, (byte Client, byte Port) port)
+    {
+        if (type == Native.EventPortExit)
+        {
+            if (port == _source && !_sourceGone)
+            {
+                _sourceGone = true;
+                _assembler.Reset();
+                Log.Warn("Midi", $"ALSA port {Address(port)} '{_sourceName}' is gone (unplugged?), waiting for it to come back");
+            }
+            if (port == _dest) _destGone = true;
+        }
+        else if (type == Native.EventPortStart && (_sourceGone || _destGone))
+        {
+            var name = PortName(_in, port);
+            if (_sourceGone && name == _sourceName)
+            {
+                if (Native.snd_seq_connect_from(_in, _inPort, port.Client, port.Port) is var r && r < 0)
+                    Log.Warn("Midi", $"ALSA: could not subscribe again to {Address(port)}: {Native.Error(r)}");
+                else
+                {
+                    _source = port;
+                    _sourceGone = false;
+                    Log.Info("Midi", $"ALSA port '{name}' is back at {Address(port)}, receiving again");
+                }
+            }
+            if (_destGone && name == _destName)
+            {
+                lock (_sendLock)
+                {
+                    if (_stop) return;
+                    if (Native.snd_seq_connect_to(_out, _outPort, port.Client, port.Port) is var r && r < 0)
+                        Log.Warn("Midi", $"ALSA: could not connect again to {Address(port)}: {Native.Error(r)}");
+                    else
+                    {
+                        _dest = port;
+                        _destGone = false;
+                        Log.Info("Midi", $"ALSA port '{name}' is back at {Address(port)}, sending again");
+                    }
+                }
+            }
+        }
+    }
+
+    private static string Address((byte Client, byte Port) port) => $"{port.Client}:{port.Port}";
+
+    /// <summary>The name of a port, or null when there is no such port.</summary>
+    private static string? PortName(IntPtr seq, (byte Client, byte Port) port)
+    {
+        if (Native.snd_seq_port_info_malloc(out var info) < 0) return null;
+        try
+        {
+            return Native.snd_seq_get_any_port_info(seq, port.Client, port.Port, info) < 0
+                ? null
+                : Marshal.PtrToStringUTF8(Native.snd_seq_port_info_get_name(info))?.Trim();
+        }
+        finally
+        {
+            Native.snd_seq_port_info_free(info);
+        }
     }
 
     /// <summary>MIDI ports another program can both read from and write to, as ("client:port", port name).</summary>
@@ -245,8 +328,9 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         public const int OpenOutput = 1, OpenInput = 2, NonBlock = 1;
         public const uint CapRead = 1, CapWrite = 2, CapSubsRead = 32, CapSubsWrite = 64, CapNoExport = 128;
         public const uint TypeMidiGeneric = 2, TypeApplication = 1 << 20;
-        public const int ClientSystem = 0;
+        public const byte ClientSystem = 0, PortAnnounce = 1;
         public const byte EventNoteOn = 6, EventNoteOff = 7, EventController = 10, EventSysEx = 130;
+        public const byte EventPortStart = 63, EventPortExit = 64;
         public const byte FlagLengthVariable = 4, QueueDirect = 253, AddressSubscribers = 254, AddressUnknown = 253;
         public const short PollIn = 1;
         public const int EAGAIN = 11, EINTR = 4, ENOSPC = 28;
@@ -258,6 +342,7 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         public const int OffExtLen = 16, OffExtPtr = 20; // data.ext (sysex)
         public const int OffChannel = 16, OffNoteNote = 17, OffNoteVelocity = 18; // data.note
         public const int OffControlParam = 20, OffControlValue = 24; // data.control
+        public const int OffAddrClient = 16, OffAddrPort = 17; // data.addr (announcements)
 
         [StructLayout(LayoutKind.Sequential)]
         public struct PollFd
@@ -296,6 +381,7 @@ public sealed class AlsaSeqMidiTransport : IMidiTransport, IMidiNoteSource
         [DllImport(Lib)] public static extern uint snd_seq_port_info_get_capability(IntPtr info);
         [DllImport(Lib)] public static extern IntPtr snd_seq_port_info_get_name(IntPtr info);
         [DllImport(Lib)] public static extern int snd_seq_query_next_port(IntPtr seq, IntPtr info);
+        [DllImport(Lib)] public static extern int snd_seq_get_any_port_info(IntPtr seq, int client, int port, IntPtr info);
 
         [DllImport("libc", SetLastError = true)] public static extern int poll([In, Out] PollFd[] fds, nuint count, int timeout);
     }
