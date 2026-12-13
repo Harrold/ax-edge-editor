@@ -224,8 +224,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     public partial ConnectionOption? CurrentConnection { get; set; }
 
-    /// <summary>The hint under the connection list: Windows pairs over Bluetooth itself, macOS through Audio MIDI Setup.</summary>
-    public string ConnectionHelp => OperatingSystem.IsWindows() ? Strings.ConnectionHelp : Strings.ConnectionHelpMac;
+    /// <summary>
+    /// The hint under the connection list: Windows pairs over Bluetooth itself, macOS through Audio MIDI Setup,
+    /// Linux is USB only (ALSA sequencer) for now.
+    /// </summary>
+    public string ConnectionHelp => OperatingSystem.IsWindows() ? Strings.ConnectionHelp
+        : OperatingSystem.IsLinux() ? Strings.ConnectionHelpLinux
+        : Strings.ConnectionHelpMac;
 
     /// <summary>The bar at the bottom of the window: what is happening right now.</summary>
     public StatusBarViewModel StatusBar { get; } = new();

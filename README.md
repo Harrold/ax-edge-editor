@@ -1,7 +1,7 @@
 # AX Edge Editor
 
 A desktop app (C#, .NET 10, Avalonia) for managing the library and editing programs on a Roland AX-Edge keytar.
-Windows first; it also builds and runs on macOS (USB, or Bluetooth paired in macOS). The UI is available in English and Czech.
+Windows first; it also builds and runs on macOS (USB, or Bluetooth paired in macOS) and Linux (USB). The UI is available in English and Czech.
 
 > [!TIP]
 > **Using the editor? Start with the [Wiki](https://github.com/andras-k/ax-edge-editor/wiki).** It's the user guide; this README is mostly for developers.
@@ -17,7 +17,7 @@ Windows first; it also builds and runs on macOS (USB, or Bluetooth paired in mac
 
 - `src/AxEdgeEditor.App` – UI (Avalonia, MVVM with CommunityToolkit.Mvvm), localized texts in `Resources/Strings*.resx`
 - `src/AxEdgeEditor.Core` – domain logic: protocol, program model (`ProgramData`), library, backups, virtual AX-Edge, live edit (no UI dependency)
-- `src/AxEdgeEditor.Midi` – MIDI ports via DryWetMIDI (WinMM on Windows, CoreMIDI on macOS), Bluetooth LE MIDI via WinRT GATT (Windows)
+- `src/AxEdgeEditor.Midi` – MIDI ports via DryWetMIDI (WinMM on Windows, CoreMIDI on macOS) or the ALSA sequencer (Linux), Bluetooth LE MIDI via WinRT GATT (Windows)
 - `tools/AxEdgeEditor.Probe` – console tool for talking to the AX-Edge (read-only by default; Windows only)
 - `tools/AxEdgeEditor.Screenshots` – headless rendering of the screens to PNG (virtual unit only)
 - `tools/catalog` – Python scripts that build the effects catalog from the Parameter Guide
@@ -35,6 +35,8 @@ Builds are on the [Releases](https://github.com/andras-k/ax-edge-editor/releases
 go to *System Settings → Privacy & Security* and click *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/AX Edge Editor.app"`).
 See *Connection* below for USB and Bluetooth on macOS. To run it from source instead, install the .NET 10 SDK and run
 `dotnet run --project src/AxEdgeEditor.App` (add `-- --offline` to try it with the virtual unit only).
+
+**Linux:** no release build yet; run it from source as above (.NET 10 SDK, `libasound.so.2` from alsa-lib).
 
 ## Releases
 
@@ -54,6 +56,10 @@ dotnet run --project src/AxEdgeEditor.App -- --offline   # virtual unit only, ne
   for Bluetooth, turn on Bluetooth on the AX-Edge, connect it in *Audio MIDI Setup → Window → Show MIDI Studio → Bluetooth*
   and click *Search again* (the editor's own Bluetooth pairing above is Windows-only). Tested with firmware 1.01: connecting,
   reading the library and live edit work over Bluetooth.
+- **MIDI (Linux)** – USB through the ALSA sequencer, so it shares the port with PipeWire and other MIDI programs. The
+  menu lists every ALSA port that can both send and receive (e.g. *AX-Edge MIDI IN1*); no ports at all usually means no access
+  to `/dev/snd/seq` (the `audio` group). Bluetooth isn't supported on Linux yet. Tested with firmware 1.01: connecting and
+  reading the library.
 - **Virtual AX-Edge** – offline, on top of the newest backup in `backups/` (or `AXEDGE_BACKUP`, or the first argument). Writes go to memory only; backup files are never changed.
 
 **Starting fast:** the library of the real unit is kept in `%LOCALAPPDATA%\AxEdgeEditor\library-cache.json` (macOS: `~/Library/Application Support/AxEdgeEditor/`), so the editor starts at once and then refreshes it from the unit in the background (status bar): first every program's name (~12 s over Bluetooth), then the user tones' names (~6 s), then which tones the parts and the vocoder carrier play and which parts are on (only those bytes, ~45 s) – about a minute for the whole unit. The requests are pipelined: up to 32 are sent without waiting for each reply, which the AX-Edge handles without losing any (anything missing is read again). A program you open is always read whole and fresh (~1 s); one that was read whole before is shown at once from the cache and becomes editable as soon as the unit confirms it is unchanged (if it changed there, the current version replaces it). With no cache yet, the newest backup (next to the app, in the repository's `backups/` or in `Documents\AX Edge Editor\Backups`) is used; with none, the list fills in as the refresh goes.

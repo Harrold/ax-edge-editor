@@ -1,4 +1,5 @@
 using AxEdgeEditor.Core.Device;
+using AxEdgeEditor.Core.Diagnostics;
 
 namespace AxEdgeEditor.Midi;
 
@@ -27,6 +28,8 @@ public sealed record MidiDeviceInfo(string Name, MidiConnectionKind Kind, string
     {
         switch (Kind)
         {
+            case MidiConnectionKind.Usb when OperatingSystem.IsLinux():
+                return new AlsaSeqMidiTransport(InputId, OutputId);
             case MidiConnectionKind.Usb:
                 return new DryWetMidiTransport(InputId, OutputId);
 #if WINDOWS
@@ -43,7 +46,10 @@ public sealed record MidiDeviceInfo(string Name, MidiConnectionKind Kind, string
     }
 }
 
-/// <summary>Finds MIDI devices: USB/WinMM ports via DryWetMIDI and (on Windows) Bluetooth LE MIDI devices.</summary>
+/// <summary>
+/// Finds MIDI devices: USB ports via DryWetMIDI (WinMM, CoreMIDI) or the ALSA sequencer on Linux,
+/// and (on Windows) Bluetooth LE MIDI devices.
+/// </summary>
 public static class MidiDevices
 {
     /// <summary>How long to listen for Bluetooth advertisements.</summary>
@@ -56,17 +62,27 @@ public static class MidiDevices
         // USB / classic ports: pair inputs and outputs with the same name
         try
         {
-            var outs = DryWetMidiTransport.OutputNames();
-            foreach (var input in DryWetMidiTransport.InputNames().Distinct())
+            if (OperatingSystem.IsLinux())
             {
-                var output = outs.FirstOrDefault(o => o == input)
-                             ?? outs.FirstOrDefault(o => Similar(o, input));
-                if (output is not null) result.Add(new MidiDeviceInfo(input, MidiConnectionKind.Usb, input, output));
+                // an ALSA port is input and output at once, addressed as client:port
+                foreach (var (id, name) in AlsaSeqMidiTransport.Ports())
+                    result.Add(new MidiDeviceInfo(name, MidiConnectionKind.Usb, id, id));
+            }
+            else
+            {
+                var outs = DryWetMidiTransport.OutputNames();
+                foreach (var input in DryWetMidiTransport.InputNames().Distinct())
+                {
+                    var output = outs.FirstOrDefault(o => o == input)
+                                 ?? outs.FirstOrDefault(o => Similar(o, input));
+                    if (output is not null) result.Add(new MidiDeviceInfo(input, MidiConnectionKind.Usb, input, output));
+                }
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // no MIDI subsystem
+            // no MIDI subsystem (on Linux e.g. no access to /dev/snd/seq)
+            Log.Warn("Midi", $"listing MIDI ports failed: {ex.Message}");
         }
 
 #if WINDOWS

@@ -5,7 +5,7 @@ using Melanchall.DryWetMidi.Multimedia;
 
 namespace AxEdgeEditor.Midi;
 
-/// <summary>USB (and any OS-visible) MIDI port via DryWetMIDI. Windows + macOS.</summary>
+/// <summary>USB (and any OS-visible) MIDI port via DryWetMIDI. Windows + macOS (Linux: <see cref="AlsaSeqMidiTransport"/>).</summary>
 public sealed class DryWetMidiTransport : IMidiTransport, IMidiNoteSource
 {
     private readonly InputDevice _input;

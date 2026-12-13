@@ -16,6 +16,7 @@
   <data name="ConnectedMark" xml:space="preserve"><value>● připojeno</value></data>
   <data name="ConnectionHelp" xml:space="preserve"><value>Bluetooth: zapni Bluetooth na AX-Edge a klikni na „Hledat znovu“. Ve Windows ho ručně nepáruj – editor ho při připojení spáruje sám (AX-Edge mluví MIDI jen na spojení, na kterém se spároval). Uložení do nástroje si vždy nejdřív zazálohuje původní obsah slotu.</value></data>
   <data name="ConnectionHelpMac" xml:space="preserve"><value>Bluetooth: zapni Bluetooth na AX-Edge, připoj ho v Nastavení Audio MIDI (Okno → Zobrazit MIDI studio → Bluetooth) a klikni na „Hledat znovu“; USB funguje s kabelem. Uložení do nástroje si vždy nejdřív zazálohuje původní obsah slotu.</value></data>
+  <data name="ConnectionHelpLinux" xml:space="preserve"><value>USB: připoj AX-Edge kabelem a klikni na „Hledat znovu“. Bluetooth na Linuxu zatím nefunguje. Pokud se nezobrazí žádné MIDI porty, tvůj uživatel potřebuje přístup k ALSA sekvenceru (/dev/snd/seq, obvykle skupina audio). Uložení do nástroje si vždy nejdřív zazálohuje původní obsah slotu.</value></data>
   <data name="Revert" xml:space="preserve"><value>Vrátit změny</value></data>
   <data name="Save" xml:space="preserve"><value>Uložit</value></data>
   <data name="SaveTo" xml:space="preserve"><value>Uložit do {0}…</value></data>

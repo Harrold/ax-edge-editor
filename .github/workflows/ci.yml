@@ -1,6 +1,7 @@
 name: CI
 
-# Build and test every push and pull request on Windows (net10.0-windows, WinRT Bluetooth) and macOS (net10.0, CoreMIDI).
+# Build and test every push and pull request on Windows (net10.0-windows, WinRT Bluetooth), macOS (net10.0, CoreMIDI)
+# and Linux (net10.0, ALSA sequencer).
 on:
   push:
     branches: [master]
@@ -14,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

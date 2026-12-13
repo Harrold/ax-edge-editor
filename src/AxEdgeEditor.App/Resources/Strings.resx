@@ -16,6 +16,7 @@
   <data name="ConnectedMark" xml:space="preserve"><value>● connected</value></data>
   <data name="ConnectionHelp" xml:space="preserve"><value>Bluetooth: turn on Bluetooth on the AX-Edge and click “Search again”. Don't pair it manually in Windows – the editor pairs it by itself when connecting (the AX-Edge talks MIDI only on the connection it was paired on). Saving to the unit always backs up the slot's previous contents first.</value></data>
   <data name="ConnectionHelpMac" xml:space="preserve"><value>Bluetooth: turn on Bluetooth on the AX-Edge, connect it in Audio MIDI Setup (Window → Show MIDI Studio → Bluetooth) and click “Search again”; USB works with a cable. Saving to the unit always backs up the slot's previous contents first.</value></data>
+  <data name="ConnectionHelpLinux" xml:space="preserve"><value>USB: connect the AX-Edge with a cable and click “Search again”. Bluetooth isn't supported on Linux yet. If no MIDI ports show up, your user needs access to the ALSA sequencer (/dev/snd/seq, usually the audio group). Saving to the unit always backs up the slot's previous contents first.</value></data>
   <data name="Revert" xml:space="preserve"><value>Revert</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
   <data name="SaveTo" xml:space="preserve"><value>Save to {0}…</value></data>
