@@ -6,6 +6,7 @@ using AxEdgeEditor.Core.Model;
 
 namespace AxEdgeEditor.App.Tests;
 
+[Collection("ToneBrowser")] // the browser remembers its last library and category in static fields
 public class ExpansionToneBrowserTests
 {
     private static readonly ToneRef Pizz = new(93, 0, 1);
